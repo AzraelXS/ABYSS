@@ -5,7 +5,11 @@ set -euo pipefail
 PORT="${PORT:-8080}"; HERE="$(cd "$(dirname "$0")" && pwd)"
 NODE="$(command -v node || true)"
 if [ -z "$NODE" ]; then
-  if command -v apt-get >/dev/null; then apt-get update -q && apt-get install -y -q nodejs; NODE="$(command -v node)"
+  if command -v apt-get >/dev/null; then
+    echo "Node.js isn't installed yet, installing it..."
+    apt-get update -q || echo "(apt-get update reported errors, usually a broken extra repository. Trying the install anyway.)"
+    apt-get install -y -q nodejs || { echo "Couldn't install Node.js. Try: sudo apt install nodejs, then run this again."; exit 1; }
+    NODE="$(command -v node)"
   else echo "Install Node.js 18 or newer first, then run this again."; exit 1; fi
 fi
 [ "$("$NODE" -p 'process.versions.node.split(".")[0]')" -ge 18 ] || { echo "Node $("$NODE" -v) is too old, 18 or newer is needed."; exit 1; }
