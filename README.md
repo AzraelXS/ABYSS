@@ -11,7 +11,7 @@ No ads. No loot boxes. No "watch a video to continue". No accounts, tracking or 
 Open [`Abyss.html`](Abyss.html) in any modern browser. That's it: one file, no install, no build step, works offline (apart from the title font, which falls back gracefully).
 
 - **Move:** drag anywhere (a floating thumbstick appears), arrow keys / WASD, or a gamepad
-- **Pause:** `P` or `Esc`
+- **Pause:** `P` or `Esc`. The pause menu has **I'm done**, which ends the game early and shows what you ate
 - **Play:** a relaxed game, eat at your own pace
 - **2 minute rush:** eat as much of the town as you can before the clock runs out
 - Pick your hole's colour from ten on the title screen
@@ -22,6 +22,7 @@ Open [`Abyss.html`](Abyss.html) in any modern browser. That's it: one file, no i
 - The town is a seeded, procedurally built voxel town: houses, shops, parks, a beach, a farm, a fair, downtown towers and a castle in the middle.
 - Townsfolk and animals stroll about, and panic when you get close: a big red **!**, arms in the air, tiny screams. Cats are fastest, ducks quack, crabs scuttle, cows moo. Everyone is a little slower than a hole at full speed, and they can't run through buildings, so cornering them works.
 - Chain gulps quickly for a rising musical scale.
+- At the end you get a tally of everything you swallowed: people, cats, ducks, crabs, cows, skyscrapers, Ferris wheels, the castle, right down to the flowers.
 
 ## Playing together (family server)
 

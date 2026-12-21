@@ -37,6 +37,8 @@ h1.word{font-size:clamp(36px,min(11vw,14vh),76px);display:block;max-width:12em}
 #acts>button:disabled{opacity:.6}#acts>#lan{background:var(--mine);color:var(--deep);min-height:72px;border-radius:36px;font-size:30px;box-shadow:0 6px 0 rgb(18 6 42/.8)}
 #acts>button:active{transform:translateY(4px);box-shadow:0 1px 0 rgb(18 6 42/.8)}
 #acts>#go{min-height:72px;border-radius:36px;font-size:32px;background:var(--sun);color:var(--deep);box-shadow:0 6px 0 #c8780f}
+#stats{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:680px;max-height:38vh;overflow-y:auto;margin:16px auto 0;padding:4px}
+#stats span{background:var(--deep);border-radius:20px;padding:6px 14px;font-size:19px;white-space:nowrap}#stats span b{font-weight:400;color:var(--sun);margin-right:6px}#stats .big{background:var(--mine);color:var(--deep)}#stats .big b{color:var(--deep)}
 #cols{display:grid;grid-template-columns:repeat(5,44px);justify-content:center;gap:8px 12px}
 #cols button{width:44px;height:44px;padding:0;border-radius:50%;background:#150830;border:7px solid var(--k)}
 #cols button[aria-pressed=true]{box-shadow:0 0 0 4px #fff}
@@ -64,10 +66,10 @@ h1.word{font-size:clamp(36px,min(11vw,14vh),76px);display:block;max-width:12em}
 <div id="toast" role="status"></div>
 <div id="hint" hidden>Drag anywhere to move</div>
 <div id="menu">
- <header><h1 id="big"></h1><p id="sub"></p></header>
+ <header><h1 id="big"></h1><p id="sub"></p><div id="stats" hidden></div></header>
  <div id="acts">
   <div id="cols" role="group" aria-label="Hole colour"></div>
-  <button id="lan" hidden>Play together</button><button id="go">Play</button><button id="rush">2 minute rush</button><button id="home" hidden>Main menu</button>
+  <button id="lan" hidden>Play together</button><button id="go">Play</button><button id="rush">2 minute rush</button><button id="done" hidden>I'm done</button><button id="home" hidden>Main menu</button>
  </div>
 </div>
 
@@ -180,7 +182,7 @@ const Sim = (() => {
   }
   function join(w, id, color, slot) {   // slot: [which, of how many] spreads a crowd round the town
     let { x, z } = w.start; if (slot) { const a = slot[0] / slot[1] * 2 * Math.PI, m = (w.N - 1) / 2; x = Math.round(Math.cos(a) * m) * PITCH; z = Math.round(Math.sin(a) * m) * PITCH; }
-    return w.players[id] = { id, color, x, z, vx: 0, vz: 0, score: 0, level: 0, r: R[0], out: 0, safe: 4, dash: 0, away: false, things: 0, people: 0, escapes: 0 };
+    return w.players[id] = { id, color, x, z, vx: 0, vz: 0, score: 0, level: 0, r: R[0], out: 0, safe: 4, dash: 0, away: false, things: 0, holes: 0, escapes: 0, ate: {} };   // ate: how many of each kind
   }
   const here = p => !p.away && p.out <= 0;
   function setScore(w, p, s) { p.score = s; p.level = 0; while (p.level < R.length - 1 && s >= w.need[p.level]) p.level++; }
@@ -211,7 +213,7 @@ const Sim = (() => {
       if (a === b || !here(a) || !here(b) || a.level <= b.level || a.r < b.r * 1.15 || w.t < b.safe) continue;
       const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz); if (d > a.r - b.r * .25) continue;
       if (b.id === w.hero) { b.safe = w.t + 4; b.dash = .55; b.flee = d > .01 ? [dx / d, dz / d] : [1, 0]; b.escapes++; w.events.push({ type: 'escape', player: b.id, from: a.id }); }
-      else { b.out = 5; a.people++; w.events.push({ type: 'munch', player: a.id, prey: b.id }); gain(w, a, Math.max(10, b.score * .3)); }
+      else { b.out = 5; a.holes++; w.events.push({ type: 'munch', player: a.id, prey: b.id }); gain(w, a, Math.max(10, b.score * .3)); }
     }
     for (const i of w.items) {
       if (i.state === 2) continue;
@@ -221,7 +223,7 @@ const Sim = (() => {
           const n = KINDS[i.kind][0]; if (n > R[p.level] || !here(p)) continue;
           const dx = p.x - i.x, dz = p.z - i.z, reach = Math.max(p.r - n * .5, p.r * .55);
           if (dx * dx + dz * dz > reach * reach) continue;
-          i.state = 1; i.by = p.id; i.dir = Math.atan2(dz, dx); w.eaten++; p.things++;
+          i.state = 1; i.by = p.id; i.dir = Math.atan2(dz, dx); w.eaten++; p.things++; p.ate[i.kind] = (p.ate[i.kind] || 0) + 1;
           w.events.push({ type: 'eat', id: i.id, player: p.id }); gain(w, p, pts(i.kind));
           break;
         }
@@ -544,7 +546,7 @@ const view = () => 10 + me.r * 7;
 function show(title, sub, go, rush, home) {
   const b = $('big'); b.className = title ? 'word' : ''; b.textContent = title || '';
   if (!title) { b.setAttribute('aria-label', 'Abyss'); [...'ABYSS'].forEach((c, i) => { const s = document.createElement('span'); s.textContent = c; s.style.cssText = `transform:translateY(${[0,.02,.07,.16,.3][i]}em) rotate(${[-3,2,6,13,27][i]}deg) scale(${[1,1,.97,.9,.78][i]});color:${['#fff','#fff','#ffe3ef','#ffb3d1','#ff7fb0'][i]}`; b.append(s); }); } else b.removeAttribute('aria-label');
-  $('sub').textContent = sub; $('go').textContent = go; $('rush').textContent = rush; $('rush').hidden = !rush; $('home').hidden = !home; $('cols').hidden = !!title; $('menu').hidden = false; $('lan').hidden = !window.LAN || !!title; $('go').disabled = false; $('lobby').hidden = true; $('hud').hidden = true; $('hint').hidden = true; drop();
+  $('sub').textContent = sub; $('go').textContent = go; $('rush').textContent = rush; $('rush').hidden = !rush; $('home').hidden = !home; $('cols').hidden = !!title; $('menu').hidden = false; $('lan').hidden = !window.LAN || !!title; $('go').disabled = false; $('lobby').hidden = true; $('hud').hidden = true; $('hint').hidden = true; $('stats').hidden = true; $('done').hidden = true; drop();
 }
 function demo() { newTown('free'); me.level = 3; me.score = world.need[2]; me.r = Sim.R[3]; }   // a hole plays by itself behind the title
 function menu() {
@@ -554,17 +556,33 @@ function menu() {
 function play(m) { kind = m; newTown(m); begin(); }
 function begin() { mode = 'play'; moved = false; $('menu').hidden = $('lobby').hidden = true; $('hud').hidden = false; $('hint').hidden = false; $('clock').hidden = !timed(); hud(); }
 const timed = () => kind !== 'free' && world.left !== Infinity;   // free play, and rounds together started without a timer, have no clock
-function pause() { mode = 'pause'; show('Paused', kind === 'lan' ? 'Everyone else is still playing!' : `${pct()}% of the town eaten`, 'Keep going', kind === 'lan' ? '' : 'Start again', true); }
+function pause() { mode = 'pause'; show('Paused', kind === 'lan' ? 'Everyone else is still playing!' : `${pct()}% of the town eaten`, 'Keep going', kind === 'lan' ? '' : 'Start again', true); $('done').hidden = false; }
 function resume() { mode = 'play'; $('menu').hidden = true; $('hud').hidden = false; $('hint').hidden = moved; }
 const pct = () => world.eaten === world.items.length ? 100 : Math.min(99, Math.floor(world.eaten / world.items.length * 100));
 const time = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function finish(all) {
   mode = 'over'; fanfare(); let sub;
   if (kind === 'lan') return Net.won();
-  if (kind === 'rush') { const p = pct(), was = store.get('rush', 0); if (p > was) store.set('rush', p); sub = p > was ? (was ? `New best! The old one was ${was}%` : 'That is your first score to beat') : `Your best is ${was}%`; show(all ? 'You ate it all!' : `You ate ${p}% of the town!`, sub, 'Play again', '', true); }
-  else { const was = store.get('full', 0), t = Math.round(world.t); if (!was || t < was) store.set('full', t); show('You ate the whole town!', `In ${time(t)}${was ? `, fastest is ${time(Math.min(t, was))}` : ''}`, 'New town', '', true); }
+  if (kind === 'rush') { const p = pct(), was = store.get('rush', 0); if (p > was) store.set('rush', p); sub = p > was ? (was ? `New best! The old one was ${was}%` : 'That is your first score to beat') : `Your best is ${was}%`; show(all ? 'You ate it all!' : `You ate ${p}% of the town!`, sub, 'Play again', '', true); stats(); }
+  else { const was = store.get('full', 0), t = Math.round(world.t); if (!was || t < was) store.set('full', t); show('You ate the whole town!', `In ${time(t)}${was ? `, fastest is ${time(Math.min(t, was))}` : ''}`, 'New town', '', true); stats(); }
 }
 $('go').onclick = () => { wake(); kind === 'lan' && mode === 'over' ? Net.go() : mode === 'pause' ? resume() : play(mode === 'over' ? kind : 'free'); };
+// stopping early: what you ate so far
+function quit() { if (kind === 'lan') { mode = 'over'; return Net.won(); } mode = 'over'; fanfare(); show('Nice eating!', `You ate ${pct()}% of the town in ${time(world.t)}`, kind === 'rush' ? 'Play again' : 'New town', '', true); stats(); }
+$('done').onclick = () => { wake(); quit(); };
+const NAMES = { person: ['person', 'people'], bus: ['bus', 'buses'], bush: ['bush', 'bushes'], mailbox: ['mailbox', 'mailboxes'], flats: ['apartment block'], tower: ['skyscraper'],
+  wheel: ['Ferris wheel'], icecream: ['ice cream stand'], castlet: ['sand castle'], trash: ['trash can'], lamp: ['street lamp'], cone: ['traffic cone'], hay: ['hay bale'],
+  table: ['picnic table'], umbrella: ['beach umbrella'], pine: ['pine tree'], palm: ['palm tree'], sign: ['road sign'] };
+const said = (n, k) => { const [a, b] = NAMES[k] || [k]; return n === 1 ? a : b || a + 's'; };
+function stats() {   // a chip for each kind eaten: people first, then animals, then biggest to smallest
+  const a = me.ate || {}, order = ['person', 'cat', 'duck', 'crab', 'cow', ...Object.keys(Sim.KINDS).sort((x, y) => Sim.KINDS[y][0] - Sim.KINDS[x][0])];
+  const chip = (n, label, big) => { const s = document.createElement('span'); if (big) s.className = 'big'; const b = document.createElement('b'); b.textContent = n; s.append(b, label); return s; };
+  const out = [chip(me.things, me.things === 1 ? 'thing in all' : 'things in all', true)];
+  if (me.holes) out.push(chip(me.holes, me.holes === 1 ? 'other hole' : 'other holes', true));
+  for (const k of new Set(order)) if (a[k]) out.push(chip(a[k], said(a[k], k), k === 'person'));
+  if (me.escapes) out.push(chip(me.escapes, me.escapes === 1 ? 'narrow escape' : 'narrow escapes'));
+  $('stats').replaceChildren(...out); $('stats').hidden = false;
+}
 $('rush').onclick = () => { wake(); play(mode === 'pause' ? kind : 'rush'); };
 $('home').onclick = () => { if (kind === 'lan') Net.leave(); menu(); }; $('pause').onclick = pause;
 const setSound = () => { $('sound').setAttribute('aria-pressed', loud); $('waves').style.opacity = loud ? 1 : 0; };
@@ -619,10 +637,10 @@ const Net = (() => {
     if (m.k === 'end') { round && (done = true); if (kind === 'lan' && (mode === 'play' || mode === 'pause')) finish(false); else if (kind === 'lan' && mode === 'over') won(); }
   }
   // this timeline, kept on the server so a closed or reloaded page comes back to the same one
-  const save = () => ({ e: world.items.filter(i => i.state).map(i => i.id), me: [me.x, me.z, me.score, me.things, me.people, me.escapes], ps: Object.values(world.players).filter(p => p !== me).map(p => [p.id, p.score]) });
+  const save = () => ({ e: world.items.filter(i => i.state).map(i => i.id), me: [me.x, me.z, me.score, me.things, me.holes, me.escapes], ate: me.ate, ps: Object.values(world.players).filter(p => p !== me).map(p => [p.id, p.score]) });
   function restore(s) {
     for (const i of s.e) if (world.items[i]) { world.items[i].state = 2; world.eaten++; }
-    [me.x, me.z, , me.things, me.people, me.escapes] = s.me; Sim.setScore(world, me, s.me[2]); me.r = Sim.R[me.level];
+    [me.x, me.z, , me.things, me.holes, me.escapes] = s.me; me.ate = s.ate || {}; Sim.setScore(world, me, s.me[2]); me.r = Sim.R[me.level];
     for (const [i, v] of s.ps) { const p = Sim.join(world, i, shade(i)); Sim.setScore(world, p, v); p.r = 0; }
   }
   function inputs(mine) {
@@ -636,8 +654,8 @@ const Net = (() => {
   }
   function clock(dt) { const off = servT + (performance.now() - servAt) / 1000 - world.t; if (performance.now() - servAt > 4000) return dt; if (Math.abs(off) > 1.5) { world.t += off; world.left -= off; return dt; } return dt * (1 + Math.max(-.1, Math.min(.1, off))); }
   function won() {
-    const c = (n, a, b) => `${n} ${n === 1 ? a : b}`; if (!done) send({ k: 'done', q: round.q });
-    show('You win!', `You ate ${c(me.things, 'thing', 'things')} and ${c(me.people, 'person', 'people')}, and got away ${c(me.escapes, 'time', 'times')}`, done ? 'Play again' : 'Waiting for the others', '', true); $('go').disabled = !done;
+    if (!done) send({ k: 'done', q: round.q });
+    show(done ? 'You win!' : 'Nice eating!', `You ate ${pct()}% of the town`, done ? 'Play again' : 'Waiting for the others', '', true); stats(); $('go').disabled = !done;
   }
   function list() { $('here').replaceChildren(...people.map(p => { const li = document.createElement('li'); li.textContent = p.name || 'Someone'; li.style.setProperty('--k', COLS[p.color % COLS.length][1]); return li; })); $('start').textContent = people.length > 1 ? `Start with ${people.length}` : 'Start'; }
   function lobby() { on = true; mode = 'lobby'; round = null; $('menu').hidden = true; $('lobby').hidden = false; if (!$('name').value) $('name').value = store.get('name', ''); open(); }
