@@ -6,7 +6,7 @@ const http = require('http'), fs = require('fs'), os = require('os'), path = req
 const { WebSocketServer } = require('ws'), qrcode = require('qrcode-generator');
 
 const PORT = +process.env.PORT || 8080;
-const ROUND = +process.env.ROUND || 180;      // seconds per round
+const ROUND = +process.env.ROUND || 180;      // seconds in a timed round (rounds can also have no timer)
 const PUBLIC = process.env.PUBLIC_URL || '';  // set this if people should join by a name instead of the IP
 const MAX = 16;                               // the page can draw this many holes
 
@@ -29,19 +29,20 @@ const live = () => [...players.values()].filter(p => p.ws);
 const tell = (p, m) => { if (p.ws && p.ws.readyState === 1) p.ws.send(typeof m === 'string' ? m : JSON.stringify(m)); };
 const all = m => { const s = JSON.stringify(m); for (const p of live()) tell(p, s); };
 const now = () => (Date.now() - round.began) / 1000;
-const who = () => all({ k: 'who', people: live().map(({ id, name, color }) => ({ id, name, color })) });
-const deal = p => { p.slot ??= round.slots++; tell(p, { k: 'round', q: round.q, seed: round.seed, N: round.N, crowd: round.crowd, time: ROUND, t: now(), slot: [p.slot % Math.max(round.crowd, 4), Math.max(round.crowd, 4)], save: p.save }); };
+const who = () => all({ k: 'who', round: ROUND, people: live().map(({ id, name, color }) => ({ id, name, color })) });
+const deal = p => { p.slot ??= round.slots++; tell(p, { k: 'round', q: round.q, seed: round.seed, N: round.N, crowd: round.crowd, time: round.time, t: now(), slot: [p.slot % Math.max(round.crowd, 4), Math.max(round.crowd, 4)], save: p.save }); };
 
-function start() {
+function start(timed) {
   if (round) return;
   const n = live().length; if (!n) return;
-  round = { q: Date.now(), began: Date.now(), seed: Math.random() * 2 ** 31 | 0, N: n > 6 ? 9 : n > 3 ? 7 : 5, crowd: n, slots: 0 };
-  for (const p of players.values()) { p.save = p.p = p.slot = undefined; p.done = false; }
-  live().forEach(deal); console.log(`round: ${live().map(p => p.name || '?').join(', ')}`);
+  round = { q: Date.now(), began: Date.now(), seed: Math.random() * 2 ** 31 | 0, N: n > 6 ? 9 : n > 3 ? 7 : 5, crowd: n, slots: 0, time: timed ? ROUND : 0 };   // time 0: no timer, it ends when everyone is done or gone
+  for (const p of players.values()) { p.save = p.p = p.slot = undefined; p.done = p.bye = false; }
+  live().forEach(deal); console.log(`round${timed ? '' : ' (no timer)'}: ${live().map(p => p.name || '?').join(', ')}`);
 }
 setInterval(() => {
   if (!round) return; const t = now(), L = live();
-  if (t >= ROUND || !L.length && t > 30 || L.length && L.every(p => p.done)) { round = null; all({ k: 'end' }); return; }
+  // a locked phone gets 30 seconds to come back, but once everyone has left through the menu it's over
+  if (round.time && t >= round.time || !L.length && (t > 30 || [...players.values()].every(p => p.bye)) || L.length && L.every(p => p.done)) { round = null; all({ k: 'end' }); return; }
   // someone silent for 3 seconds (locked phone) steps out of everyone's timeline until they return
   all({ k: 'ps', t, ps: L.filter(p => p.p && !p.done && Date.now() - p.at < 3000).map(p => [p.id, ...p.p]) });
 }, 50);
@@ -59,10 +60,11 @@ wss.on('connection', ws => {
         if (!players.get(id)?.ws && live().length >= MAX) return ws.close(4002, 'full');
         me = players.get(id) || { id }; players.set(id, me); if (me.ws) me.ws.close(4001, 'opened elsewhere'); me.ws = ws;
       }
-      me.name = String(m.name || '').slice(0, 14); me.color = num(m.color) | 0; who(); if (first && round) deal(me);
+      me.bye = false; me.name = String(m.name || '').slice(0, 14); me.color = num(m.color) | 0; who(); if (first && round) deal(me);
     }
     if (!me) return;
-    if (m.k === 'go') start();
+    if (m.k === 'go') start(!!m.timed);
+    if (m.k === 'bye') me.bye = true;
     if (!round || m.q !== round.q) return;
     if (m.k === 'p' && Array.isArray(m.p)) { me.p = m.p.slice(0, 5).map(num); me.at = Date.now(); }
     if (m.k === 'save') me.save = m.s;

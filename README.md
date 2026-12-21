@@ -41,7 +41,7 @@ npm install
 sudo ./install.sh
 ```
 
-Holes can eat each other in multiplayer, and the town gets bigger with 4+ and 7+ players. See [`abyss-server/README.md`](abyss-server/README.md) for ports, firewall, round length and updating.
+In the lobby, **Start** plays with no timer: the round lasts until everyone has eaten their town or gone back to the menu. **3 minute rush** plays against the clock (change its length with `ROUND`). Holes can eat each other, and the town gets bigger with 4+ and 7+ players. See [`abyss-server/README.md`](abyss-server/README.md) for ports, firewall, round length and updating.
 
 ### How multiplayer works
 

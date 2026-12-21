@@ -73,7 +73,7 @@ h1.word{font-size:clamp(36px,min(11vw,14vh),76px);display:block;max-width:12em}
 
 <div id="lobby" hidden>
  <div class="join"><h1 class="word">Who's playing?</h1><img src="data:," alt="Code to scan to join" id="qr"><p>Scan to join, or open <b id="where"></b></p></div>
- <div class="side"><input id="name" maxlength="14" placeholder="Your name" aria-label="Your name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><ul id="here"></ul><button id="start">Start</button><button id="out">Back</button></div>
+ <div class="side"><input id="name" maxlength="14" placeholder="Your name" aria-label="Your name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><ul id="here"></ul><button id="start">Start</button><button id="timed">3 minute rush</button><button id="out">Back</button></div>
 </div>
 
 <script id="sim">
@@ -552,7 +552,8 @@ function menu() {
   const best = store.get('rush', 0); show('', best ? `Best rush: ${best}% eaten` : 'Swallow the whole town', 'Play', '2 minute rush', false);
 }
 function play(m) { kind = m; newTown(m); begin(); }
-function begin() { mode = 'play'; moved = false; $('menu').hidden = $('lobby').hidden = true; $('hud').hidden = false; $('hint').hidden = false; $('clock').hidden = kind === 'free'; hud(); }
+function begin() { mode = 'play'; moved = false; $('menu').hidden = $('lobby').hidden = true; $('hud').hidden = false; $('hint').hidden = false; $('clock').hidden = !timed(); hud(); }
+const timed = () => kind !== 'free' && world.left !== Infinity;   // free play, and rounds together started without a timer, have no clock
 function pause() { mode = 'pause'; show('Paused', kind === 'lan' ? 'Everyone else is still playing!' : `${pct()}% of the town eaten`, 'Keep going', kind === 'lan' ? '' : 'Start again', true); }
 function resume() { mode = 'play'; $('menu').hidden = true; $('hud').hidden = false; $('hint').hidden = moved; }
 const pct = () => world.eaten === world.items.length ? 100 : Math.min(99, Math.floor(world.eaten / world.items.length * 100));
@@ -576,9 +577,9 @@ let toastT;
 function toast(s) { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 1500); }
 const seen = {}; const text = (id, s) => { if (seen[id] !== s) $(id).textContent = seen[id] = s; };
 function hud() {
-  text('lvl', me.level === Sim.R.length - 1 ? 'Biggest!' : `Size ${me.level + 1}`); text('pct', kind !== 'free' ? `${pct()}%` : `${pct()}% eaten`);
+  text('lvl', me.level === Sim.R.length - 1 ? 'Biggest!' : `Size ${me.level + 1}`); text('pct', timed() ? `${pct()}%` : `${pct()}% eaten`);
   const p = Sim.progress(world, me).toFixed(3); if (seen.p !== p) $('fill').style.setProperty('--p', seen.p = p);
-  if (kind !== 'free') { text('clock', time(Math.ceil(world.left))); $('clock').classList.toggle('low', world.left < 10.5); }
+  if (timed()) { text('clock', time(Math.ceil(world.left))); $('clock').classList.toggle('low', world.left < 10.5); }
 }
 function puff(x, z, r, n, conf) { if (calm) n = n / 3 | 0; for (let i = 0; i < n && bits.length < 160; i++) { const a = Math.random() * 6.283, s = (conf ? 2 : 1) * (1 + Math.random()) * (1 + r * .6); bits.push({ x: x + Math.cos(a) * r, y: .1, z: z + Math.sin(a) * r, vx: Math.cos(a) * s, vz: Math.sin(a) * s, vy: (conf ? 6 : 2) + Math.random() * 3 + r * (conf ? 1.6 : .4), a, t: 0, max: conf ? 1.3 : .6, v: conf ? 2 + (Math.random() * 5 | 0) : Math.random() * 2 | 0, s: (.07 + Math.random() * .08) * (1 + r * .55) }); } }
 
@@ -595,7 +596,7 @@ function tags(c, hw, hh, cw, ch) {   // a name over every other hole
   }
 }
 const Net = (() => {
-  let ws = null, on = false, id = store.get('id', ''), people = [], round = null, done = false, sentP = 0, sentS = 0, servT = 0, servAt = 0, tries = 0;
+  let ws = null, on = false, withTimer = false, id = store.get('id', ''), people = [], round = null, done = false, sentP = 0, sentS = 0, servT = 0, servAt = 0, tries = 0;
   if (!id) store.set('id', id = Math.random().toString(36).slice(2, 12));
   const who = {}, send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
   const name = i => people.find(p => p.id === i)?.name || 'Someone', shade = i => rgb(COLS[(people.find(p => p.id === i)?.color || 0) % COLS.length][1]);
@@ -607,12 +608,12 @@ const Net = (() => {
     ws.onmessage = e => { if (mine === ws) hear(JSON.parse(e.data)); };
   }
   function hear(m) {
-    if (m.k === 'who') { people = m.people; if (world) for (const p of Object.values(world.players)) if (kind === 'lan') p.color = shade(p.id); list(); }
+    if (m.k === 'who') { people = m.people; if (m.round) text('timed', m.round % 60 ? `${time(m.round)} rush` : `${m.round / 60} minute rush`); if (world) for (const p of Object.values(world.players)) if (kind === 'lan') p.color = shade(p.id); list(); }
     if (m.k === 'ps') { servT = m.t; servAt = performance.now(); for (const i in who) who[i].seen = false; for (const [i, x, z, vx, vz, s] of m.ps) who[i] = { x, z, vx, vz, s, seen: true, at: servAt }; }
     if (m.k === 'round') {
       servT = m.t; servAt = performance.now(); if (round && round.q === m.q && kind === 'lan' && mode !== 'lobby') return;   // only the line dropped: carry on in this timeline
       round = m; done = false; for (const i in who) delete who[i]; kind = 'lan';
-      newTown('lan', Sim.create(m.seed, 'lan', { N: m.N, crowd: m.crowd, time: m.time, hero: id }), id, m.slot); world.t = m.t; world.left = m.time - m.t; me.safe = m.t + 4;
+      newTown('lan', Sim.create(m.seed, 'lan', { N: m.N, crowd: m.crowd, time: m.time || Infinity, hero: id }), id, m.slot); world.t = m.t; world.left = m.time ? m.time - m.t : Infinity; me.safe = m.t + 4;
       if (m.save) restore(m.save); span = view(); cam = [me.x, 0, me.z]; begin(); toast(m.t < 2 ? 'Go!' : 'You are in!'); fanfare();
     }
     if (m.k === 'end') { round && (done = true); if (kind === 'lan' && (mode === 'play' || mode === 'pause')) finish(false); else if (kind === 'lan' && mode === 'over') won(); }
@@ -640,12 +641,14 @@ const Net = (() => {
   }
   function list() { $('here').replaceChildren(...people.map(p => { const li = document.createElement('li'); li.textContent = p.name || 'Someone'; li.style.setProperty('--k', COLS[p.color % COLS.length][1]); return li; })); $('start').textContent = people.length > 1 ? `Start with ${people.length}` : 'Start'; }
   function lobby() { on = true; mode = 'lobby'; round = null; $('menu').hidden = true; $('lobby').hidden = false; if (!$('name').value) $('name').value = store.get('name', ''); open(); }
-  function leave() { on = false; const w = ws; ws = null; w?.close(); round = null; kind = 'free'; }
+  function leave() { on = false; send({ k: 'bye' }); const w = ws; ws = null; w?.close(); round = null; kind = 'free'; }
   $('lan').onclick = () => { wake(); lobby(); };
-  $('start').onclick = () => { wake(); $('name').blur(); hello(); send({ k: 'go' }); };
+  const go = t => { withTimer = t; send({ k: 'go', timed: t }); };
+  $('start').onclick = () => { wake(); $('name').blur(); hello(); go(false); };
+  $('timed').onclick = () => { wake(); $('name').blur(); hello(); go(true); };
   $('out').onclick = () => { leave(); menu(); };
   $('name').oninput = () => { store.set('name', $('name').value); hello(); };
-  return { inputs, clock, won, leave, name, go: () => send({ k: 'go' }) };
+  return { inputs, clock, won, leave, name, go: () => go(withTimer) };
 })();
 
 function tick(dt) {
